@@ -1,0 +1,11 @@
+[package]
+name = "pulse_settings"
+version = "0.1.0"
+edition = "2024"
+description = "Keeps PulseReader's projects, sources, searches and servers in a SQLite database"
+publish = false
+
+[dependencies]
+pulse_core = { git = "ssh://git@github.com/PulseReader/pulse_core.git", branch = "main" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = "1"
