@@ -1,6 +1,16 @@
-# pulse_settings
+<p align="center">
+  <img src="docs/logo.svg" alt="PulseReader logo" width="96">
+</p>
 
-Keeps PulseReader's projects, sources, saved and recent searches, and the servers you add, in one SQLite database. It implements `pulse_core::Keeper`, so the engine saves through it.
+<h1 align="center">pulse_settings</h1>
+
+<p align="center">Saves <a href="https://github.com/PulseReader/pulse_app">PulseReader</a>'s projects, sources, searches and servers in SQLite.</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/PulseReader/pulse_app/main/docs/sources.png" alt="PulseReader's Your sources screen: the projects, sources and servers this crate saves" width="80%">
+</p>
+
+Everything is in one database, saved and recent searches included. It implements `pulse_core::Keeper`, so the engine saves through it.
 
 | For each | What is kept |
 | --- | --- |
