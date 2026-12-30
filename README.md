@@ -7,7 +7,7 @@ Keeps PulseReader's projects, sources, saved and recent searches, and the server
 | Project | Name, levels and their colors, custom pattern, field roles, when it was made and last opened |
 | Source | Where it is, chosen format, format it was last read as, filters, how much to load, whether to follow, when it was last connected |
 | Server | Address, port, user and sign-in method |
-| Window layout | Theme, time zone, whether the sidebar is open, sidebar and detail panel widths, column widths |
+| Window layout | Theme, time zone, whether the sidebar is open, sidebar and detail panel widths, column widths, and the columns the terminal app hides |
 
 ```rust
 let keeper = pulse_settings::Database::open_default()?;

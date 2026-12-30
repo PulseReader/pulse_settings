@@ -9,6 +9,21 @@ const COLUMNS: [&str; 4] = [
     "column.message",
 ];
 
+const HIDDEN: [&str; 4] = [
+    "hidden.time",
+    "hidden.level",
+    "hidden.file",
+    "hidden.fields",
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HiddenColumns {
+    pub time: bool,
+    pub level: bool,
+    pub file: bool,
+    pub fields: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Layout {
     pub dark: Option<bool>,
@@ -18,6 +33,7 @@ pub struct Layout {
     pub detail_width: Option<f32>,
     pub columns: Option<[f32; 4]>,
     pub timeline_open: Option<bool>,
+    pub hidden_columns: Option<HiddenColumns>,
 }
 
 pub(crate) fn load(db: &Connection) -> rusqlite::Result<Layout> {
@@ -34,6 +50,16 @@ pub(crate) fn load(db: &Connection) -> rusqlite::Result<Layout> {
             .filter(|value| value.is_finite() && *value > 0.)
     };
     let [time, level, source, message] = COLUMNS.map(width);
+    let hidden = HIDDEN.map(flag);
+    let hidden_columns = hidden.iter().all(Option::is_some).then(|| {
+        let [time, level, file, fields] = hidden.map(|on| on == Some(true));
+        HiddenColumns {
+            time,
+            level,
+            file,
+            fields,
+        }
+    });
     Ok(Layout {
         dark: flag("dark"),
         utc: flag("utc"),
@@ -45,6 +71,7 @@ pub(crate) fn load(db: &Connection) -> rusqlite::Result<Layout> {
             .zip(level)
             .zip(source.zip(message))
             .map(|((time, level), (source, message))| [time, level, source, message]),
+        hidden_columns,
     })
 }
 
@@ -64,6 +91,16 @@ pub(crate) fn save(db: &mut Connection, layout: &Layout) -> rusqlite::Result<()>
                 .into_iter()
                 .zip(columns.map(|width| Some(f64::from(width)))),
         );
+    }
+    if let Some(HiddenColumns {
+        time,
+        level,
+        file,
+        fields,
+    }) = layout.hidden_columns
+    {
+        let hidden = [time, level, file, fields].map(|on| flag(Some(on)));
+        values.extend(HIDDEN.into_iter().zip(hidden));
     }
     let change = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     change.execute("DELETE FROM layout", [])?;

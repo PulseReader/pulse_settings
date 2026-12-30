@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use layout::Layout;
+pub use layout::{HiddenColumns, Layout};
 use pulse_core::{ID_BLOCK, Keeper, Problem, Workspace};
 use rusqlite::{Connection, TransactionBehavior};
 

@@ -10,7 +10,7 @@ use pulse_core::{
     Change, FieldKey, FieldRole, Keeper, Level, LevelSet, Load, Location, ProblemKind, ProjectId,
     SavedQuery, Server, SignIn, SourceId, UNMAPPED, Workspace,
 };
-use pulse_settings::{Database, Layout};
+use pulse_settings::{Database, HiddenColumns, Layout};
 
 struct Folder(PathBuf);
 
@@ -341,6 +341,11 @@ fn the_layout_is_kept_apart_from_projects() {
         detail_width: Some(410.5),
         columns: Some([92., 80., 140., 520.]),
         timeline_open: Some(false),
+        hidden_columns: Some(HiddenColumns {
+            time: true,
+            fields: true,
+            ..HiddenColumns::default()
+        }),
     };
     window.save_layout(&layout).unwrap();
     assert_eq!(Database::open(&path).unwrap().layout().unwrap(), layout);
@@ -348,6 +353,7 @@ fn the_layout_is_kept_apart_from_projects() {
 
     let less = Layout {
         columns: None,
+        hidden_columns: Some(HiddenColumns::default()),
         ..layout
     };
     window.save_layout(&less).unwrap();
