@@ -1,5 +1,6 @@
 use pulse_core::{
-    Location, Project, ProjectId, QueryHistory, SavedQuery, Server, Source, SourceId, Workspace,
+    Bucket, Location, Project, ProjectId, QueryHistory, SavedQuery, Server, Source, SourceId,
+    Workspace,
 };
 use rusqlite::{Connection, ToSql, params};
 
@@ -16,6 +17,8 @@ pub(crate) fn changes(db: &Connection, held: &Held, now: &Workspace) -> rusqlite
     write_sources(db, held, now, &sources)?;
     let servers = arrange(now.servers.iter().map(|s| s.name.clone()), &held.servers);
     write_servers(db, held, now, &servers)?;
+    let buckets = arrange(now.buckets.iter().map(|b| b.name.clone()), &held.buckets);
+    write_buckets(db, held, now, &buckets)?;
     let saved = arrange(now.history.saved.iter().cloned(), &held.saved);
     write_searches(db, true, &held.saved, &saved)?;
     let recent = arrange(now.history.recent.iter().cloned(), &held.recent);
@@ -25,6 +28,7 @@ pub(crate) fn changes(db: &Connection, held: &Held, now: &Workspace) -> rusqlite
         projects,
         sources,
         servers,
+        buckets,
         saved,
         recent,
     })
@@ -113,8 +117,15 @@ fn write_roles(db: &Connection, old: Option<&Project>, now: &Project) -> rusqlit
 
 fn server_of(source: &Source) -> Option<&str> {
     match &source.location {
-        Location::ThisComputer => None,
         Location::Server(name) => Some(name),
+        Location::ThisComputer | Location::Cloud(_) => None,
+    }
+}
+
+fn bucket_of(source: &Source) -> Option<&str> {
+    match &source.location {
+        Location::Cloud(name) => Some(name),
+        Location::ThisComputer | Location::Server(_) => None,
     }
 }
 
@@ -134,8 +145,8 @@ fn write_sources(
         let Some(old) = held.workspace.source(*id) else {
             db.execute(
                 "INSERT OR REPLACE INTO sources (id, rank, project, server, folder, name, format, \
-                 filters, load_kind, load_value, follow, read_as, connected) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                 filters, load_kind, load_value, follow, read_as, connected, bucket) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     id.0,
                     rank,
@@ -149,7 +160,8 @@ fn write_sources(
                     value,
                     source.follow,
                     source.read_as,
-                    source.connected
+                    source.connected,
+                    bucket_of(source)
                 ],
             )?;
             continue;
@@ -168,6 +180,7 @@ fn write_sources(
         }
         if old.location != source.location {
             set("server", &server_of(source))?;
+            set("bucket", &bucket_of(source))?;
         }
         if old.folder != source.folder {
             set("folder", &source.folder)?;
@@ -227,6 +240,44 @@ fn write_servers(
                 server.user,
                 sign_in,
                 key
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+fn write_buckets(
+    db: &Connection,
+    held: &Held,
+    now: &Workspace,
+    ranks: &Ranks<String>,
+) -> rusqlite::Result<()> {
+    let find = |buckets: &'_ [Bucket], name: &str| buckets.iter().position(|b| b.name == name);
+    for (name, _) in &held.buckets {
+        if find(&now.buckets, name).is_none() {
+            db.execute("DELETE FROM buckets WHERE name = ?1", [name])?;
+        }
+    }
+    for (bucket, (name, rank)) in now.buckets.iter().zip(ranks) {
+        let old = find(&held.workspace.buckets, name).map(|at| &held.workspace.buckets[at]);
+        if old == Some(bucket) && rank_of(&held.buckets, name) == Some(*rank) {
+            continue;
+        }
+        let (access, detail) = encode::access(&bucket.access);
+        db.execute(
+            "INSERT OR REPLACE INTO buckets \
+             (name, rank, provider, account, container, region, endpoint, access, detail) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                name,
+                rank,
+                bucket.provider.scheme(),
+                bucket.account,
+                bucket.container,
+                bucket.region,
+                bucket.endpoint,
+                access,
+                detail
             ],
         )?;
     }

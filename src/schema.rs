@@ -82,6 +82,21 @@ CREATE TABLE layout (
 );
 ";
 
+const CLOUD: &str = "
+CREATE TABLE buckets (
+    name TEXT PRIMARY KEY,
+    rank REAL NOT NULL,
+    provider TEXT NOT NULL,
+    account TEXT NOT NULL,
+    container TEXT NOT NULL,
+    region TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    access TEXT NOT NULL,
+    detail BLOB
+);
+ALTER TABLE sources ADD COLUMN bucket TEXT;
+";
+
 pub(crate) fn open(path: &Path) -> Result<Connection, Problem> {
     create(path).map_err(|error| folder(error, path))?;
     let started = Instant::now();
@@ -132,7 +147,29 @@ fn prepare(path: &Path) -> rusqlite::Result<(Connection, i64)> {
     if version < VERSION {
         upgrade(&mut db)?;
     }
+    add_cloud(&mut db)?;
     Ok((db, VERSION))
+}
+
+fn add_cloud(db: &mut Connection) -> rusqlite::Result<()> {
+    if has_cloud(db)? {
+        return Ok(());
+    }
+    let change = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    cloud_tables(&change)?;
+    change.commit()
+}
+
+fn cloud_tables(db: &Connection) -> rusqlite::Result<()> {
+    if !has_cloud(db)? {
+        db.execute_batch(CLOUD)?;
+    }
+    Ok(())
+}
+
+fn has_cloud(db: &Connection) -> rusqlite::Result<bool> {
+    db.prepare("SELECT 1 FROM pragma_table_info('sources') WHERE name = 'bucket'")?
+        .exists([])
 }
 
 fn upgrade(db: &mut Connection) -> rusqlite::Result<()> {
@@ -148,6 +185,7 @@ fn upgrade(db: &mut Connection) -> rusqlite::Result<()> {
         change.execute_batch(ACTIVITY)?;
     }
     change.execute_batch(LAYOUT)?;
+    cloud_tables(&change)?;
     if from == 0 {
         let mut first = Workspace::default();
         first.settle();
@@ -165,7 +203,7 @@ fn version(db: &Connection) -> rusqlite::Result<i64> {
 mod tests {
     use std::fs;
 
-    use pulse_core::{Keeper, ProjectId, SourceId};
+    use pulse_core::{Bucket, Keeper, Load, Location, ProjectId, SourceId};
 
     use super::*;
     use crate::Database;
@@ -202,6 +240,54 @@ mod tests {
         drop(database);
         let loaded = Database::open(&path).unwrap().load().unwrap();
         assert_eq!(loaded.last_connected(ProjectId(7)), Some(5));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_file_from_before_cloud_storage_gains_it_and_keeps_its_sources() {
+        let folder = std::env::temp_dir().join(format!("pulse_settings-v3-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("pulsereader.db");
+        let _ = fs::remove_file(&path);
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(TABLES).unwrap();
+        old.execute_batch(ACTIVITY).unwrap();
+        old.execute_batch(LAYOUT).unwrap();
+        old.execute_batch(
+            "INSERT INTO projects VALUES (7, 0.0, 'Launch', '^x$', '[]', 1, 2);
+             INSERT INTO sources VALUES
+                 (8, 0.0, 7, NULL, '/logs', 'app.log', NULL, '[]', 'everything', 0, 1, NULL, NULL);
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&path).unwrap();
+        let mut workspace = database.load().unwrap();
+        assert_eq!(
+            workspace.source(SourceId(8)).unwrap().location,
+            Location::ThisComputer
+        );
+        assert!(workspace.buckets.is_empty());
+        workspace.buckets.push(Bucket {
+            name: "s3://prod".into(),
+            container: "prod".into(),
+            ..Bucket::default()
+        });
+        workspace
+            .add_source(
+                ProjectId(7),
+                Location::Cloud("s3://prod".into()),
+                "",
+                "api.log",
+                Load::Everything,
+            )
+            .unwrap();
+        database.save(&workspace).unwrap();
+        drop(database);
+        let mut loaded = Database::open(&path).unwrap().load().unwrap();
+        loaded.ids = workspace.ids;
+        assert_eq!(loaded, workspace);
         let _ = fs::remove_dir_all(&folder);
     }
 

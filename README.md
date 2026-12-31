@@ -4,7 +4,7 @@
 
 <h1 align="center">pulse_settings</h1>
 
-<p align="center">Saves <a href="https://github.com/PulseReader/pulse_app">PulseReader</a>'s projects, sources, searches and servers in SQLite.</p>
+<p align="center">Saves <a href="https://github.com/PulseReader/pulse_app">PulseReader</a>'s projects, sources, searches, servers and cloud buckets in SQLite.</p>
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/PulseReader/pulse_app/main/docs/sources.png" alt="PulseReader's Your sources screen: the projects, sources and servers this crate saves" width="80%">
@@ -17,6 +17,7 @@ Everything is in one database, saved and recent searches included. It implements
 | Project | Name, levels and their colors, custom pattern, field roles, when it was made and last opened |
 | Source | Where it is, chosen format, format it was last read as, filters, how much to load, whether to follow, when it was last connected |
 | Server | Address, port, user and sign-in method |
+| Cloud bucket | Provider, bucket or container, region, endpoint and sign-in method |
 | Window layout | Theme, time zone, whether the sidebar is open, sidebar and detail panel widths, column widths, and the columns the terminal app hides |
 
 ```rust
@@ -42,7 +43,7 @@ A value that is `None` has never been chosen, and the app uses its default. With
 | macOS | `~/Library/Application Support/PulseReader/pulsereader.db` |
 | Linux | `$XDG_DATA_HOME/PulseReader/pulsereader.db`, or `~/.local/share/PulseReader/pulsereader.db` |
 
-Only you can read it. Passwords and passphrases are never written to it; `pulse_ssh` keeps those in the system keyring. The path to a key file is saved.
+Only you can read it. Passwords, passphrases and access keys are never written to it; `pulse_ssh` and `pulse_cloud` keep those in the system keyring. The path to a key file is saved.
 
 ## More than one program
 

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use pulse_core::{
-    FieldKey, Location, Project, ProjectId, QueryHistory, SavedQuery, Server, Source, SourceId,
-    UNMAPPED, Workspace,
+    Bucket, FieldKey, Location, Project, ProjectId, QueryHistory, SavedQuery, Server, Source,
+    SourceId, UNMAPPED, Workspace,
 };
 use rusqlite::{Connection, Row};
 
@@ -14,6 +14,7 @@ pub(crate) struct Held {
     pub projects: Ranks<ProjectId>,
     pub sources: Ranks<SourceId>,
     pub servers: Ranks<String>,
+    pub buckets: Ranks<String>,
     pub saved: Ranks<SavedQuery>,
     pub recent: Ranks<SavedQuery>,
 }
@@ -42,7 +43,7 @@ pub(crate) fn all(db: &Connection) -> rusqlite::Result<Held> {
     let (mut sources, source_ranks) = rows(
         db,
         "SELECT id, rank, project, server, folder, name, format, filters, load_kind, load_value, follow, \
-         read_as, connected FROM sources ORDER BY rank, id",
+         read_as, connected, bucket FROM sources ORDER BY rank, id",
         source,
         |source| source.id,
     )?;
@@ -56,6 +57,13 @@ pub(crate) fn all(db: &Connection) -> rusqlite::Result<Held> {
         "SELECT name, rank, host, port, user, sign_in, key FROM servers ORDER BY rank, name",
         server,
         |server| server.name.clone(),
+    )?;
+    let (buckets, bucket_ranks) = rows(
+        db,
+        "SELECT name, rank, provider, account, container, region, endpoint, access, detail \
+         FROM buckets ORDER BY rank, name",
+        bucket,
+        |bucket| bucket.name.clone(),
     )?;
     let (saved, saved_ranks) = rows(
         db,
@@ -77,11 +85,13 @@ pub(crate) fn all(db: &Connection) -> rusqlite::Result<Held> {
             sources,
             history: QueryHistory { saved, recent },
             servers,
+            buckets,
             ids: None,
         },
         projects: project_ranks,
         sources: source_ranks,
         servers: server_ranks,
+        buckets: bucket_ranks,
         saved: saved_ranks,
         recent: recent_ranks,
     })
@@ -119,12 +129,17 @@ fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
 
 fn source(row: &Row<'_>) -> rusqlite::Result<Source> {
     let server: Option<String> = row.get(3)?;
+    let bucket: Option<String> = row.get(13)?;
     let filters: String = row.get(7)?;
     let load: String = row.get(8)?;
     Ok(Source {
         id: SourceId(row.get(0)?),
         project: ProjectId(row.get(2)?),
-        location: server.map_or(Location::ThisComputer, Location::Server),
+        location: match (server, bucket) {
+            (Some(server), _) => Location::Server(server),
+            (None, Some(bucket)) => Location::Cloud(bucket),
+            (None, None) => Location::ThisComputer,
+        },
         folder: row.get(4)?,
         name: row.get(5)?,
         format: row.get(6)?,
@@ -144,6 +159,20 @@ fn server(row: &Row<'_>) -> rusqlite::Result<Server> {
         port: row.get(3)?,
         user: row.get(4)?,
         sign_in: encode::read_sign_in(&sign_in, row.get(6)?),
+    })
+}
+
+fn bucket(row: &Row<'_>) -> rusqlite::Result<Bucket> {
+    let provider: String = row.get(2)?;
+    let access: String = row.get(7)?;
+    Ok(Bucket {
+        name: row.get(0)?,
+        provider: encode::read_provider(&provider),
+        account: row.get(3)?,
+        container: row.get(4)?,
+        region: row.get(5)?,
+        endpoint: row.get(6)?,
+        access: encode::read_access(&access, row.get(8)?),
     })
 }
 

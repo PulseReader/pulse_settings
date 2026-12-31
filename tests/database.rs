@@ -7,8 +7,8 @@ use std::{
 };
 
 use pulse_core::{
-    Change, FieldKey, FieldRole, Keeper, Level, LevelSet, Load, Location, ProblemKind, ProjectId,
-    SavedQuery, Server, SignIn, SourceId, UNMAPPED, Workspace,
+    Access, Bucket, Change, FieldKey, FieldRole, Keeper, Level, LevelSet, Load, Location,
+    ProblemKind, ProjectId, Provider, SavedQuery, Server, SignIn, SourceId, UNMAPPED, Workspace,
 };
 use pulse_settings::{Database, HiddenColumns, Layout};
 
@@ -68,6 +68,18 @@ fn server(name: &str, sign_in: SignIn) -> Server {
         port: 2222,
         user: "reader".into(),
         sign_in,
+    }
+}
+
+fn bucket(name: &str, provider: Provider, access: Access) -> Bucket {
+    Bucket {
+        name: name.into(),
+        provider,
+        account: "acct".into(),
+        container: format!("{name}-logs"),
+        region: "eu-west-1".into(),
+        endpoint: "http://127.0.0.1:9000".into(),
+        access,
     }
 }
 
@@ -138,12 +150,58 @@ fn everything_comes_back_as_it_was_saved() {
         server("web", SignIn::KeyFile("/Users/me/.ssh/id_ed25519".into())),
         server("cache", SignIn::Agent),
     ];
+    saved.buckets = vec![
+        bucket("own", Provider::S3, Access::Computer),
+        bucket("work", Provider::S3, Access::Profile("work".into())),
+        bucket("typed", Provider::Azure, Access::Key(String::new())),
+        bucket(
+            "robot",
+            Provider::Gcs,
+            Access::KeyFile("/Users/me/sa.json".into()),
+        ),
+        bucket("open", Provider::Gcs, Access::Public),
+    ];
+    saved
+        .add_source(
+            launch,
+            Location::Cloud("work".into()),
+            "prod/api",
+            "*",
+            Load::Everything,
+        )
+        .unwrap();
     database.save(&saved).unwrap();
     drop(database);
 
     let (_database, mut loaded) = open(&folder.file());
     loaded.ids = saved.ids;
     assert_eq!(loaded, saved);
+}
+
+#[test]
+fn a_bucket_is_kept_while_read_from_and_can_be_forgotten_after() {
+    let folder = Folder::new();
+    let (mut database, mut saved) = open(&folder.file());
+    let launch = project(&mut saved, "Launch");
+    saved.buckets = vec![bucket("prod", Provider::S3, Access::Computer)];
+    let source = saved
+        .add_source(
+            launch,
+            Location::Cloud("prod".into()),
+            "",
+            "app.log",
+            Load::Everything,
+        )
+        .unwrap();
+    database.save(&saved).unwrap();
+
+    assert!(saved.apply(Change::ForgetBucket("prod".into())).is_err());
+    saved.apply(Change::RemoveSource(source)).unwrap();
+    saved.apply(Change::ForgetBucket("prod".into())).unwrap();
+    database.save(&saved).unwrap();
+    let (_database, loaded) = open(&folder.file());
+    assert!(loaded.buckets.is_empty());
+    assert!(loaded.sources.is_empty());
 }
 
 #[test]
