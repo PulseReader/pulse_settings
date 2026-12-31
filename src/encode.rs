@@ -1,6 +1,6 @@
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
-use pulse_core::{FieldRole, Level, LevelSet, Load, SignIn};
+use pulse_core::{Access, FieldRole, Level, LevelSet, Load, Provider, SignIn};
 use serde_json::json;
 
 pub(crate) fn levels(set: &LevelSet) -> String {
@@ -68,6 +68,34 @@ pub(crate) fn sign_in(sign_in: &SignIn) -> (&'static str, Option<&[u8]>) {
         SignIn::Agent => ("agent", None),
         SignIn::KeyFile(path) => ("key", Some(path.as_os_str().as_encoded_bytes())),
         SignIn::Password => ("password", None),
+    }
+}
+
+pub(crate) fn read_provider(scheme: &str) -> Provider {
+    Provider::ALL
+        .into_iter()
+        .find(|provider| provider.scheme() == scheme)
+        .unwrap_or_default()
+}
+
+pub(crate) fn access(access: &Access) -> (&'static str, Option<&[u8]>) {
+    match access {
+        Access::Computer => ("computer", None),
+        Access::Profile(name) => ("profile", Some(name.as_bytes())),
+        Access::Key(id) => ("key", Some(id.as_bytes())),
+        Access::KeyFile(path) => ("file", Some(path.as_os_str().as_encoded_bytes())),
+        Access::Public => ("public", None),
+    }
+}
+
+pub(crate) fn read_access(kind: &str, detail: Option<Vec<u8>>) -> Access {
+    let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+    match (kind, detail) {
+        ("profile", Some(name)) => Access::Profile(text(name)),
+        ("key", Some(id)) => Access::Key(text(id)),
+        ("file", Some(path)) => Access::KeyFile(PathBuf::from(OsString::from_vec(path))),
+        ("public", _) => Access::Public,
+        _ => Access::Computer,
     }
 }
 
